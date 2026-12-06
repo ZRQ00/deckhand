@@ -12,6 +12,15 @@ import { dockerProvider } from '../providers/docker/index.js';
 import { startDeploy, startRollback } from '../services/deploys.js';
 import { listRefs } from '../sources/github.js';
 import { LocalTransport } from '../transports/local.js';
+import { fleetSummary } from '../services/summary.js';
+import { homeModel, readHomeConfigText, saveHomeConfigText } from '../services/home.js';
+import { hostStats } from '../services/hoststats.js';
+import { registerPostgresRoutes } from './postgres.js';
+import { registerCaddyRoutes } from './caddy.js';
+import { registerHermesRoutes } from './hermes.js';
+import { registerHermesSessionRoutes } from './hermes-sessions.js';
+import { registerOpsRoutes } from './ops.js';
+import { noteIntentionalStop } from '../services/monitor.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -40,7 +49,13 @@ export async function buildServer() {
 
   app.addHook('onRequest', (req, reply, done) => {
     if (!req.url.startsWith('/api') || req.url.startsWith('/api/health')) return done();
-    if (tokenFrom(req) === config.token) return done();
+    const tok = tokenFrom(req);
+    if (tok === config.token) return done();
+    // The read-only token unlocks exactly one route: the fleet summary.
+    const pathOnly = req.url.split('?')[0];
+    if (config.readToken && tok === config.readToken && req.method === 'GET' && pathOnly === '/api/summary') {
+      return done();
+    }
     reply.code(401).send({ error: 'Unauthorized. Set the panel token.' });
   });
 
@@ -49,6 +64,23 @@ export async function buildServer() {
   });
 
   app.get('/api/health', async () => ({ ok: true }));
+
+  // Read-only fleet snapshot for dashboards. DB only, safe to poll.
+  app.get('/api/summary', async () => fleetSummary());
+
+  // ------------------------------------------------------------- home page
+
+  app.get('/api/home', async () => homeModel());
+
+  app.get('/api/home/config', async () => readHomeConfigText());
+
+  app.put('/api/home/config', async (req) => {
+    const { yaml } = (req.body ?? {}) as { yaml?: unknown };
+    if (typeof yaml !== 'string') throw Object.assign(new Error('yaml (string) is required'), { statusCode: 400 });
+    if (yaml.length > 256 * 1024) throw Object.assign(new Error('Config is larger than 256 KB'), { statusCode: 400 });
+    saveHomeConfigText(yaml);
+    return { ok: true };
+  });
 
   // ------------------------------------------------------------ hosts
 
@@ -113,6 +145,12 @@ export async function buildServer() {
     return { ok: true, docker: hasDocker ? await dockerProvider.version(t) : null };
   });
 
+  app.get('/api/hosts/:id/stats', async (req) => {
+    const host = mustHost((req.params as { id: string }).id);
+    const q = req.query as { containers?: string };
+    return hostStats(host, q.containers === '1');
+  });
+
   // ------------------------------------------------- discovery + detail
 
   app.get('/api/hosts/:id/apps', async (req) => {
@@ -139,6 +177,7 @@ export async function buildServer() {
     }
     const host = mustHost(id);
     const t = await getTransport(host);
+    if (action !== 'start') noteIntentionalStop(host.id, name);
     await dockerProvider.action(t, name, action);
     return { ok: true };
   });
@@ -221,6 +260,12 @@ export async function buildServer() {
     if (!deploymentId) throw Object.assign(new Error('deploymentId is required'), { statusCode: 400 });
     return startRollback((req.params as { id: string }).id, deploymentId);
   });
+
+  registerPostgresRoutes(app);
+  registerCaddyRoutes(app);
+  registerHermesRoutes(app);
+  registerHermesSessionRoutes(app);
+  registerOpsRoutes(app);
 
   return app;
 }
