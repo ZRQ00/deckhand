@@ -1916,17 +1916,47 @@ function hermesMd(src) {
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const isTableRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isTableSep = (l) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l);
+  const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+  const lines = text.split('\n');
   let html = '';
   let list = null;
   let para = [];
   const flushPara = () => { if (para.length) { html += `<p>${inline(para.join('<br>'))}</p>`; para = []; } };
   const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
-  for (const line of text.split('\n')) {
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const block = line.match(/^\u0000(\d+)\u0000$/);
     if (block) { flushPara(); closeList(); html += blocks[+block[1]]; continue; }
-    const h = line.match(/^(#{1,4})\s+(.*)$/);
+
+    // table: a |row| followed by a |---|---| separator
+    if (isTableRow(line) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flushPara(); closeList();
+      const head = cells(line);
+      const aligns = cells(lines[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''));
+      const td = (tag, c, k) => `<${tag}${aligns[k] ? ` style="text-align:${aligns[k]}"` : ''}>${inline(c)}</${tag}>`;
+      let t = `<div class="hm-table-wrap"><table><thead><tr>${head.map((c, k) => td('th', c, k)).join('')}</tr></thead><tbody>`;
+      i += 2;
+      while (i < lines.length && isTableRow(lines[i])) {
+        const row = cells(lines[i]);
+        t += `<tr>${head.map((_, k) => td('td', row[k] ?? '', k)).join('')}</tr>`;
+        i++;
+      }
+      i--;
+      html += `${t}</tbody></table></div>`;
+      continue;
+    }
+
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) { flushPara(); closeList(); const n = Math.min(h[1].length + 2, 6); html += `<h${n}>${inline(h[2])}</h${n}>`; continue; }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushPara(); closeList(); html += '<hr>'; continue; }
+    const quote = line.match(/^\s*&gt;\s?(.*)$/);
+    if (quote) { flushPara(); closeList(); html += `<blockquote>${inline(quote[1])}</blockquote>`; continue; }
     const ul = line.match(/^\s*[-*•]\s+(.*)$/);
     const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (ul || ol) {
@@ -1942,7 +1972,7 @@ function hermesMd(src) {
   }
   flushPara();
   closeList();
-  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]).replace(/<\/blockquote><blockquote>/g, '<br>');
 }
 
 function hermesCopy(text) {

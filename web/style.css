@@ -596,3 +596,14 @@ table.events .dot { margin-top: 6px; }
 .hm-act { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--hm-muted); }
 .hm-act:hover { background: var(--hm-surface-2); color: var(--hm-fg); }
 .hm-act[data-act="delete"]:hover { color: #f85149; }
+
+/* hermes: tables, quotes, rules */
+.hm-table-wrap { overflow-x: auto; margin: 0 0 12px; border: 1px solid var(--hm-line); border-radius: 10px; }
+.hm-content table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.hm-content th, .hm-content td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--hm-line); white-space: nowrap; }
+.hm-content th { font-weight: 600; background: var(--hm-surface); }
+.hm-content tbody tr:last-child td { border-bottom: none; }
+.hm-content tbody tr:hover td { background: var(--hm-surface); }
+.hm-content hr { border: none; border-top: 1px solid var(--hm-line); margin: 16px 0; }
+.hm-content blockquote { margin: 0 0 12px; padding: 4px 0 4px 14px; border-left: 3px solid var(--hm-line); color: var(--hm-muted); }
+.hm-content del { opacity: 0.6; }
