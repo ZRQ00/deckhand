@@ -19,9 +19,11 @@ import { registerPostgresRoutes } from './postgres.js';
 import { registerCaddyRoutes } from './caddy.js';
 import { registerHermesRoutes } from './hermes.js';
 import { registerHermesSessionRoutes } from './hermes-sessions.js';
+import { registerFilesRoutes } from './files.js';
 import { registerOpsRoutes } from './ops.js';
 import { noteIntentionalStop } from '../services/monitor.js';
 
+import { registerPowerRoutes } from './power.js';
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function publicHost(h: HostRow) {
@@ -265,7 +267,9 @@ export async function buildServer() {
   registerCaddyRoutes(app);
   registerHermesRoutes(app);
   registerHermesSessionRoutes(app);
+  registerFilesRoutes(app);
   registerOpsRoutes(app);
+  registerPowerRoutes(app);
 
   return app;
 }

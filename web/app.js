@@ -1879,6 +1879,8 @@ document.addEventListener('keydown', (e) => {
 
 function goTo(view) {
   if (view === 'hosts') goHosts();
+  else if (view === 'power') goPower();
+  else if (view === 'files' || view.startsWith('files/')) goFiles(fxFromHash(view));
   else if (view === 'storage') goStorage();
   else if (view === 'alerts') goAlerts();
   else if (view === 'hermes') goHermes();

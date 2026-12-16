@@ -1,0 +1,62 @@
+/* ---------------------------------------------------------------- power page */
+
+.pw {
+  --pw-gpu: #338ced;     /* categorical slot 1, dark step (validated on --panel) */
+  --pw-cpu: #e76624;     /* categorical slot 2, dark step */
+}
+.pw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.pw-tile { padding: 12px 14px; display: grid; gap: 3px; align-content: start; }
+.pw-hero { font-family: var(--mono); font-size: 26px; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1.2; }
+.pw-model { font-size: 20px; display: flex; align-items: center; gap: 9px; }
+.pw-note { margin-top: 12px; }
+.pw-cmd { white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--hairline); border-radius: 4px; padding: 10px 12px; margin: 8px 0; color: var(--ink); }
+
+.pw-ranges button { font-size: 13px; }
+.pw-chart-wrap { padding: 10px 12px 4px; position: relative; }
+.pw-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink); padding: 2px 4px 6px; flex-wrap: wrap; }
+.pw-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pw-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 2px; }
+.pw-swatch.gpu { background: var(--pw-gpu); }
+.pw-swatch.cpu { background: var(--pw-cpu); }
+.pw-swatch.loaded { background: var(--ok); height: 4px; }
+.pw-svg { display: block; overflow: visible; }
+.pw-grid { stroke: var(--hairline); stroke-width: 1; }
+.pw-grid.base { stroke: color-mix(in srgb, var(--muted) 45%, var(--hairline)); }
+.pw-axis { fill: var(--muted); font: 11px var(--mono); }
+.pw-dlabel { fill: var(--ink); font: 12px var(--sans); }
+.pw-area { stroke: var(--panel); stroke-width: 2; stroke-linejoin: round; }
+.pw-area.gpu { fill: color-mix(in srgb, var(--pw-gpu) 55%, transparent); }
+.pw-area.cpu { fill: color-mix(in srgb, var(--pw-cpu) 55%, transparent); }
+.pw-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.pw-line.gpu { stroke: var(--pw-gpu); }
+.pw-line.cpu { stroke: var(--pw-cpu); }
+.pw-loaded { fill: var(--ok); opacity: 0.8; }
+.pw-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.pw-hit { fill: transparent; cursor: crosshair; }
+.pw-tip {
+  position: absolute; top: 34px; pointer-events: none; z-index: 2;
+  background: var(--panel-2); border: 1px solid var(--hairline); border-radius: 4px;
+  padding: 8px 10px; font-size: 12.5px; color: var(--ink); display: grid; gap: 3px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); min-width: 170px;
+}
+.pw-tip-t { color: var(--muted); font-family: var(--mono); font-size: 11.5px; margin-bottom: 2px; }
+.pw-tip b { font-family: var(--mono); font-weight: 500; }
+
+.pw-insight { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; padding: 14px 16px; margin-top: 12px; }
+.pw-insight-big { font-family: var(--mono); font-size: 20px; margin: 4px 0 2px; color: var(--ink); }
+
+.pw-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.pw-money-in { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); }
+table.pw-days td.num, table.pw-days th.num { text-align: right; }
+
+@media (max-width: 640px) {
+  .pw .home-head { flex-direction: column; align-items: stretch; }
+  .pw-ranges { margin-left: 0 !important; }
+  .pw-hero { font-size: 22px; }
+}
+
+/* The top bar has grown: let its links scroll sideways on phones instead of running off the screen. */
+@media (max-width: 640px) {
+  #mainnav { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  #mainnav::-webkit-scrollbar { display: none; }
+}
