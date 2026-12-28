@@ -4,7 +4,7 @@ const $app = document.getElementById('app');
 const $crumbs = document.getElementById('crumbs');
 const $note = document.getElementById('masthead-note');
 
-let token = localStorage.getItem('deckhand.token') || '';
+let signedIn = false;
 const state = { view: 'home', host: null, container: null, linkedAppId: null, tab: 'overview' };
 let cleanups = [];
 
@@ -41,7 +41,6 @@ async function api(path, opts = {}) {
     ...opts,
     headers: {
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      Authorization: `Bearer ${token}`,
       ...(opts.headers || {}),
     },
   });
@@ -50,7 +49,7 @@ async function api(path, opts = {}) {
     throw new Error('Unauthorized');
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { data: body });
   return body;
 }
 
@@ -74,24 +73,43 @@ function setCrumbs(parts) {
 // ---------------------------------------------------------------- token gate
 
 function renderGate() {
+  if (document.getElementById('gate-form')) return; // already asking; keep what's typed
+  signedIn = false;
+  state.view = 'gate';
   cleanup();
   setCrumbs([]);
   $note.textContent = '';
   $app.innerHTML = `
     <div class="gate">
-      <h1>Panel token</h1>
-      <p>Enter the value of DECKHAND_TOKEN from the server's environment.</p>
+      <h1>Sign in</h1>
+      <p>Enter the panel token (DECKHAND_TOKEN in the server's .env file). This browser stays signed in until you've been away for 7 days, or 30 days at most.</p>
+      <div id="gate-flash"></div>
       <form class="stack panel" id="gate-form">
-        <label>Token <input type="password" id="gate-token" class="mono" autocomplete="off" /></label>
+        <label>Token <input type="password" id="gate-token" class="mono" autocomplete="current-password" required /></label>
         <button class="btn primary" type="submit">Open panel</button>
       </form>
     </div>`;
-  document.getElementById('gate-form').addEventListener('submit', (e) => {
+  document.getElementById('gate-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    token = document.getElementById('gate-token').value.trim();
-    localStorage.setItem('deckhand.token', token);
-    goHome();
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    const err = await signIn(document.getElementById('gate-token').value.trim());
+    if (!err) return goTo(location.hash.replace('#', ''));
+    btn.disabled = false;
+    document.getElementById('gate-flash').replaceChildren();
+    flash(document.getElementById('gate-flash'), err, true);
   });
+  document.getElementById('gate-token').focus();
+}
+
+/** Swap the panel token for a session cookie. Returns an error message, or '' when signed in. */
+async function signIn(tok) {
+  try {
+    const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }) });
+    if (!res.ok) return (await res.json().catch(() => ({}))).error || `Sign-in failed (${res.status})`;
+    signedIn = true;
+    return '';
+  } catch (_) { return "Can't reach deckhand."; }
 }
 
 // ---------------------------------------------------------------- hosts view
@@ -480,7 +498,7 @@ function renderLogs(body) {
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(
-    `${proto}://${location.host}/api/hosts/${state.host.id}/containers/${encodeURIComponent(state.container)}/logs?token=${encodeURIComponent(token)}`,
+    `${proto}://${location.host}/api/hosts/${state.host.id}/containers/${encodeURIComponent(state.container)}/logs`,
   );
   ws.onmessage = (ev) => {
     const pinned = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
@@ -1104,7 +1122,7 @@ async function pgBackups(el) {
           <td>${relTime(b.createdAt)} <span class="muted small">${new Date(b.createdAt).toLocaleString()}</span></td>
           <td class="num mono">${fmtBytes(b.sizeBytes)}</td>
           <td class="actions">
-            <a class="btn small" href="${pgBase()}/backups/${encodeURIComponent(b.file)}?token=${encodeURIComponent(token)}" download>Download</a>
+            <a class="btn small" href="${pgBase()}/backups/${encodeURIComponent(b.file)}" download>Download</a>
             <button class="btn small" data-restore="${esc(b.file)}" data-db="${esc(b.db)}">Restore…</button>
             <button class="btn small danger" data-delete="${esc(b.file)}">Delete</button>
           </td>
@@ -1432,6 +1450,7 @@ const RULES = [
   ['containerCrash', 'A container crashes', 'exits with an error or is killed for memory; deliberate stops are ignored'],
   ['restartLoop', 'A container keeps restarting', '3 crashes within 10 minutes'],
   ['unhealthy', 'A health check fails', 'containers with a HEALTHCHECK'],
+  ['serviceDown', 'A watched service stops or fails', 'choose which ones on the services page'],
   ['hostUnreachable', 'A host can’t be reached', ''],
   ['deployFailed', 'A deploy or rollback fails', ''],
   ['backupFailed', 'A scheduled backup fails', ''],
@@ -1862,7 +1881,7 @@ document.getElementById('home-link').addEventListener('click', (e) => { e.preven
 document.querySelectorAll('#mainnav a').forEach((a) => {
   a.addEventListener('click', (e) => {
     e.preventDefault();
-    if (!token) return renderGate();
+    if (!signedIn) return renderGate();
     history.replaceState(null, '', `#${a.dataset.go}`);
     goTo(a.dataset.go);
   });
@@ -1880,6 +1899,8 @@ document.addEventListener('keydown', (e) => {
 function goTo(view) {
   if (view === 'hosts') goHosts();
   else if (view === 'power') goPower();
+  else if (view === 'services') goServices();
+  else if (view === 'account') goAccount();
   else if (view === 'files' || view.startsWith('files/')) goFiles(fxFromHash(view));
   else if (view === 'storage') goStorage();
   else if (view === 'alerts') goAlerts();
@@ -1887,8 +1908,18 @@ function goTo(view) {
   else goHome();
 }
 
-if (!token) renderGate();
-else goTo(location.hash.replace('#', ''));
+(async function boot() {
+  // Older versions kept the panel token itself in this browser. Use it once, then forget it.
+  let old = null;
+  try { old = localStorage.getItem('deckhand.token'); localStorage.removeItem('deckhand.token'); } catch (_) {}
+  let status = 0;
+  try { status = (await fetch('/api/session')).status; } catch (_) {}
+  if (status === 200) signedIn = true;
+  else if (old) await signIn(old);
+  if (signedIn) return goTo(location.hash.replace('#', ''));
+  if (status === 0) { $app.innerHTML = '<p class="muted">Can\'t reach deckhand. Reload to try again.</p>'; return; }
+  renderGate();
+})();
 
 // ---------------------------------------------------------------- hermes view
 
@@ -2339,7 +2370,7 @@ function renderHermes() {
     try {
       const res = await fetch('/api/hermes/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: msgs, sessionId: startedId || undefined }),
         signal: ac.signal,
       });

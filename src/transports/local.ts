@@ -43,6 +43,8 @@ export class LocalTransport implements Transport {
     child.stderr.pipe(out, { end: false });
     child.on('close', () => out.end());
     child.on('error', (e) => out.destroy(e));
+    // The reader went away (closed log view): don't leave "journalctl -f" running forever.
+    out.on('close', () => { if (child.exitCode === null) child.kill(); });
     return Promise.resolve(out);
   }
 

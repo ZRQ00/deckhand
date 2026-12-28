@@ -1,5 +1,5 @@
 /* deckhand files page: a personal cloud drive laid out like Google Drive, in deckhand's colors.
-   Loads before app.js; uses its helpers (api, esc, setCrumbs, setNav, fmtBytes, relTime, cleanup, token) at call time. */
+   Loads before app.js; uses its helpers (api, esc, setCrumbs, setNav, fmtBytes, relTime, cleanup) at call time. */
 
 const fx = {
   view: 'drive',          // drive | recent | search | trash
@@ -75,7 +75,6 @@ async function fxApi(path, opts = {}, depth = 0) {
     ...opts,
     headers: {
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      Authorization: `Bearer ${token}`,
       ...(h ? { 'X-Files-Unlock': h } : {}),
     },
   });
@@ -1381,7 +1380,6 @@ function fxSend(u) {
   const x = new XMLHttpRequest();
   u.xhr = x;
   x.open('PUT', `/api/files/upload?dir=${encodeURIComponent(u.dir)}&name=${encodeURIComponent(u.file.name)}`);
-  x.setRequestHeader('Authorization', `Bearer ${token}`);
   x.setRequestHeader('Content-Type', 'application/octet-stream');
   const uh = fxUnlockHeader();
   if (uh) x.setRequestHeader('X-Files-Unlock', uh);

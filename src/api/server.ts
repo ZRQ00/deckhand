@@ -22,6 +22,11 @@ import { registerHermesSessionRoutes } from './hermes-sessions.js';
 import { registerHermesDbRoutes } from './hermes-db.js';
 import { registerFilesRoutes } from './files.js';
 import { registerOpsRoutes } from './ops.js';
+import { registerServicesRoutes } from './services.js';
+import {
+  clearCookie, closeWhenSignedOut, createSession, describe, endOtherSessions, endSession, headerLimiter,
+  listSessions, logActivity, loginLimiter, recentActivity, sameOrigin, sameSecret, sessionFrom,
+} from '../services/auth.js';
 import { noteIntentionalStop } from '../services/monitor.js';
 
 import { registerPowerRoutes } from './power.js';
@@ -37,12 +42,16 @@ function mustHost(id: string): HostRow {
   return h;
 }
 
-function tokenFrom(req: { headers: Record<string, unknown>; query: unknown }): string | undefined {
-  const auth = req.headers['authorization'];
-  if (typeof auth === 'string' && auth.startsWith('Bearer ')) return auth.slice(7);
-  const q = req.query as Record<string, unknown> | undefined;
-  return typeof q?.token === 'string' ? q.token : undefined;
+declare module 'fastify' {
+  interface FastifyRequest { sessionId: string | null; who: string }
 }
+
+function bearer(req: { headers: Record<string, unknown> }): string | undefined {
+  const auth = req.headers['authorization'];
+  return typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : undefined;
+}
+
+const PUBLIC_ROUTES = new Set(['/api/health', '/api/login']);
 
 export async function buildServer() {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
@@ -50,16 +59,44 @@ export async function buildServer() {
   await app.register(websocket);
   await app.register(fastifyStatic, { root: path.join(projectRoot, 'web') });
 
-  app.addHook('onRequest', (req, reply, done) => {
-    if (!req.url.startsWith('/api') || req.url.startsWith('/api/health')) return done();
-    const tok = tokenFrom(req);
-    if (tok === config.token) return done();
-    // The read-only token unlocks exactly one route: the fleet summary.
-    const pathOnly = req.url.split('?')[0];
-    if (config.readToken && tok === config.readToken && req.method === 'GET' && pathOnly === '/api/summary') {
-      return done();
+  app.decorateRequest('sessionId', null);
+  app.decorateRequest('who', '');
+
+  app.addHook('onRequest', async (req, reply) => {
+    // Decide by the route that matched, never by the raw URL: the router
+    // decodes "/%61pi/hosts" to /api/hosts, so checking the text would let
+    // such requests through without signing in.
+    const route = req.routeOptions.url ?? '';
+    if (!route.startsWith('/api') || PUBLIC_ROUTES.has(route)) return;
+
+    // Scripts: Authorization header. The token is never accepted in a URL.
+    const tok = bearer(req);
+    if (tok !== undefined) {
+      // The read-only token unlocks exactly one route: the fleet summary.
+      if (config.readToken && req.method === 'GET' && route === '/api/summary' && sameSecret(tok, config.readToken)) return;
+      const wait = headerLimiter.waitSeconds();
+      if (wait) return reply.code(429).send({ error: `Too many wrong tokens. Try again in ${wait}s.` });
+      if (sameSecret(tok, config.token)) { headerLimiter.reset(); req.who = 'API token'; return; }
+      headerLimiter.fail();
+      return reply.code(401).send({ error: 'Unauthorized. That token is wrong.' });
     }
-    reply.code(401).send({ error: 'Unauthorized. Set the panel token.' });
+
+    // Browsers: session cookie.
+    const s = sessionFrom(req.headers);
+    if (!s) return reply.code(401).send({ error: 'Unauthorized. Sign in first.' });
+    const changes = req.method !== 'GET' && req.method !== 'HEAD';
+    if ((changes || req.headers.upgrade) && !sameOrigin(req.headers)) {
+      return reply.code(403).send({ error: 'Refused: this request came from another site.' });
+    }
+    req.sessionId = s.id;
+    req.who = s.device;
+  });
+
+  app.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions.url ?? '';
+    if (!route.startsWith('/api') || !req.who) return;
+    const d = describe(req.method, route, (req.params ?? {}) as Record<string, string>, req.body);
+    if (d) logActivity(req.who, d.action, d.target, reply.statusCode < 400);
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
@@ -67,6 +104,40 @@ export async function buildServer() {
   });
 
   app.get('/api/health', async () => ({ ok: true }));
+
+  // ------------------------------------------------- sign-in and activity
+
+  app.post('/api/login', async (req, reply) => {
+    const wait = loginLimiter.waitSeconds();
+    if (wait) return reply.code(429).send({ error: `Too many wrong tries. Wait ${wait}s and try again.` });
+    const { token } = (req.body ?? {}) as { token?: unknown };
+    const { session, cookie } = typeof token === 'string' && sameSecret(token, config.token)
+      ? createSession(req.headers) : { session: null, cookie: '' };
+    if (!session) {
+      loginLimiter.fail();
+      logActivity('Someone not signed in', 'Tried to sign in with a wrong token', '', false);
+      return reply.code(401).send({ error: 'That token is wrong.' });
+    }
+    loginLimiter.reset();
+    req.who = session.device;
+    reply.header('Set-Cookie', cookie);
+    return { ok: true };
+  });
+
+  app.post('/api/logout', async (req, reply) => {
+    if (req.sessionId) endSession(req.sessionId);
+    reply.header('Set-Cookie', clearCookie);
+    return { ok: true };
+  });
+
+  app.get('/api/session', async () => ({ ok: true }));
+  app.get('/api/sessions', async (req) => listSessions(req.sessionId));
+  app.delete('/api/sessions/:sid', async (req) => {
+    endSession((req.params as { sid: string }).sid);
+    return { ok: true };
+  });
+  app.post('/api/sessions/end-others', async (req) => ({ ended: endOtherSessions(req.sessionId) }));
+  app.get('/api/activity', async () => recentActivity());
 
   // Read-only fleet snapshot for dashboards. DB only, safe to poll.
   app.get('/api/summary', async () => fleetSummary());
@@ -187,6 +258,7 @@ export async function buildServer() {
 
   // Live log tail over WebSocket.
   app.get('/api/hosts/:id/containers/:name/logs', { websocket: true }, (socket, req) => {
+    closeWhenSignedOut(socket, req.sessionId);
     void (async () => {
       try {
         const { id, name } = req.params as { id: string; name: string };
@@ -272,6 +344,7 @@ export async function buildServer() {
   registerFilesRoutes(app);
   registerOpsRoutes(app);
   registerPowerRoutes(app);
+  registerServicesRoutes(app);
 
   return app;
 }

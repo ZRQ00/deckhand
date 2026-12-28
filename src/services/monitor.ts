@@ -2,6 +2,7 @@ import { apps, db, hosts, settings, type HostRow } from '../db/index.js';
 import { discover } from './summary.js';
 import { hostSystemStats } from './home.js';
 import { notify } from './notify.js';
+import { checkServices, servicesFiring } from './systemd.js';
 import { getTransport } from './hosts.js';
 import { dockerFollowEvents, type DockerEvent } from '../providers/docker/index.js';
 
@@ -24,6 +25,7 @@ export interface AlertRules {
   deployFailed: boolean;
   backupFailed: boolean;
   backupSucceeded: boolean;
+  serviceDown: boolean;
   recoveries: boolean;
 }
 
@@ -37,6 +39,7 @@ export const DEFAULT_RULES: AlertRules = {
   deployFailed: true,
   backupFailed: true,
   backupSucceeded: false,
+  serviceDown: true,
   recoveries: true,
 };
 
@@ -64,6 +67,7 @@ export function setRules(input: Partial<AlertRules>): AlertRules {
     deployFailed: b(input.deployFailed, cur.deployFailed),
     backupFailed: b(input.backupFailed, cur.backupFailed),
     backupSucceeded: b(input.backupSucceeded, cur.backupSucceeded),
+    serviceDown: b(input.serviceDown, cur.serviceDown),
     recoveries: b(input.recoveries, cur.recoveries),
   };
   settings.set('alertRules', next);
@@ -227,6 +231,7 @@ async function tick() {
   for (const h of list) {
     ensureEvents(h);
     try { await checkHost(h, rules); } catch { /* next tick */ }
+    try { await checkServices(h, rules.serviceDown, rules.recoveries); } catch { /* next tick */ }
   }
   for (const [id, sig] of subscriptions) if (!list.some((h) => h.id === id)) { sig.closed = true; subscriptions.delete(id); }
   checkProbes(rules);
@@ -240,5 +245,5 @@ export function startMonitor(intervalMs = Number(process.env.DECKHAND_MONITOR_IN
 
 /** For the UI: what is currently in an alerting state. */
 export function firingNow(): string[] {
-  return [...firing];
+  return [...firing, ...servicesFiring()];
 }

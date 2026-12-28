@@ -92,6 +92,7 @@ export class SSHTransport implements Transport {
         stream.stderr.on('data', (d: Buffer) => out.write(d));
         stream.on('close', () => out.end());
         stream.on('error', (e: Error) => out.destroy(e));
+        out.on('close', () => stream.close());
         resolve(out);
       });
     });

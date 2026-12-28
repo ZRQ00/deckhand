@@ -43,7 +43,10 @@ Rollback recreates the container from the image of any earlier successful deploy
 
 Deckhand holds SSH keys to your servers and talks to their Docker sockets. Access to the Docker socket is root-equivalent on that machine. Treat the panel accordingly:
 
-- Run it inside a VPN or behind a reverse proxy with TLS and additional auth. The built-in protection is a single bearer token (`DECKHAND_TOKEN`), which is deliberately simple, not deliberately sufficient.
+- Run it inside a VPN or behind a reverse proxy with TLS and additional auth. The built-in protection is a single panel token (`DECKHAND_TOKEN`), which is deliberately simple, not deliberately sufficient.
+- Browsers send the panel token once, to sign in, and get a session cookie that page scripts can't read. Sessions end after 7 idle days, after 30 days at most, on sign-out, or when `DECKHAND_TOKEN` changes. The token is never accepted in a URL. Scripts can still send it as `Authorization: Bearer …`.
+- The **account** page lists signed-in browsers and an activity log of changes (last 5,000). It never records SQL text, keys, passwords or file names.
+- Apps served from the same address as deckhand (other Caddy paths) share its browser origin, so their pages could make requests as you. Only put apps you trust there.
 - SSH private keys are encrypted at rest with AES-256-GCM using a key derived from `DECKHAND_SECRET`. Losing the secret means re-adding hosts. Anyone with both the database and the secret has your keys.
 - The API never returns container environment variables, since those commonly hold credentials.
 - Prefer a dedicated SSH user per host with the docker group and nothing else.
@@ -113,6 +116,15 @@ Caddy containers (official image, detected by `CADDY_VERSION`) get a **Routes** 
 - Every route in the Caddyfile with the upstream behind it, which container that is, and whether Caddy can actually reach it. The check runs `wget` from inside the Caddy container, so it uses the same networks and DNS Caddy does, and says why a route is broken (no such host, connection refused, not HTTP).
 - Requests, 5xx rate and p95 latency per route over the last hour, read from Caddy's JSON access log. Access logs need a `log` line inside the site block; the tab offers to add it.
 - An editor for the Caddyfile. Saving runs `caddy validate` first and refuses invalid files; then the previous file is kept as a version, the new one is copied in place (so a single-file bind mount like `./Caddyfile:/etc/caddy/Caddyfile` changes on the host too), and `caddy reload` runs. If Caddy rejects the reload, the previous file goes back and Caddy is reloaded again.
+
+## Services
+
+**services** in the top bar covers what doesn't run in Docker: systemd services, both system-wide ones and those of the user deckhand connects as (`systemctl --user`).
+
+- Status, uptime, memory, restarts and whether each starts on boot, plus a live log (`journalctl`).
+- Start, stop and restart. User services work straight away. System services need a one-time sudoers file; the page writes it out for exactly the services you watch, with no wildcards. deckhand can restart itself but not stop itself.
+- Alerts when a watched service fails, stops, or keeps restarting, including one that never came back after a reboot. Stopping it from deckhand doesn't alert. deckhand can't report its own death: use something outside it for that.
+- On first use it picks out the services it recognises. Reading system logs needs membership in the `adm` or `systemd-journal` group.
 
 ## Storage
 
