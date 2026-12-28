@@ -202,3 +202,70 @@ export const uptime = {
     };
   },
 };
+
+// ------------------------------------------------- settings, alerts, schedules
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_channels (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,              -- ntfy | discord | telegram
+  name TEXT NOT NULL,
+  config_enc TEXT NOT NULL,        -- sealed JSON: urls and tokens are secrets
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  severity TEXT NOT NULL,          -- bad | warn | ok | info
+  kind TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  delivery TEXT                    -- JSON: per-channel result
+);
+CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON alert_events(ts);
+CREATE TABLE IF NOT EXISTS backup_schedules (
+  id TEXT PRIMARY KEY,
+  host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  container TEXT NOT NULL,
+  db TEXT NOT NULL,
+  frequency TEXT NOT NULL,         -- 1h | 6h | 12h | daily | weekly
+  at_time TEXT NOT NULL,           -- HH:MM in tz
+  weekday INTEGER NOT NULL DEFAULT 0,
+  tz TEXT NOT NULL,
+  keep INTEGER NOT NULL DEFAULT 7,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_run_at INTEGER,
+  last_run_at INTEGER,
+  last_status TEXT,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(host_id, container, db)
+);
+`);
+
+export const settings = {
+  get<T>(key: string, fallback: T): T {
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+    if (!row) return fallback;
+    try { return JSON.parse(row.value) as T; } catch { return fallback; }
+  },
+  set(key: string, value: unknown) {
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(key, JSON.stringify(value));
+  },
+};
+
+export interface AlertChannelRow {
+  id: string; kind: string; name: string; config_enc: string; enabled: number; created_at: number;
+}
+
+export interface ScheduleRow {
+  id: string; host_id: string; container: string; db: string; frequency: string; at_time: string;
+  weekday: number; tz: string; keep: number; enabled: number; next_run_at: number | null;
+  last_run_at: number | null; last_status: string | null; last_error: string | null; created_at: number;
+}

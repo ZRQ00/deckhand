@@ -16,5 +16,10 @@ export const config = {
   secret: required('DECKHAND_SECRET'),
   /** Bearer token protecting the panel and API. */
   token: required('DECKHAND_TOKEN'),
+  /**
+   * Optional. A second token that can only read GET /api/summary, so a
+   * dashboard (e.g. gethomepage) never holds the full admin token.
+   */
+  readToken: process.env.DECKHAND_READ_TOKEN?.trim() || undefined,
   githubToken: process.env.GITHUB_TOKEN || undefined,
 };

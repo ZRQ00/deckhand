@@ -1,0 +1,58 @@
+# deckhand home page
+#
+# This is the shipped default. Edit it from the panel (home -> "edit page"),
+# which saves your version as home.yaml next to this file. Updates to
+# deckhand replace home.example.yaml but never touch home.yaml.
+#
+# icon accepts: an emoji ("📚"), an image URL, or "si:<slug>" for a logo
+#   from simpleicons.org (si:github, si:youtube, si:reddit, ...).
+#   Leave it out and the site's own favicon is used, falling back to a letter.
+# container: shows a live status dot for that docker container.
+# host: which deckhand host the container is on (defaults to stats.host).
+
+title: rqz-server1
+# subtitle: a line under the title
+
+stats:
+  host: rqz-server1      # deckhand host to read CPU / memory / disk from
+  disks:
+    - /
+    - /mnt/storage
+
+showStacks: true         # the compose-stack grid under your links
+
+groups:
+  - name: Personal OS Hub
+    links:
+      - name: Main Dashboard
+        href: https://rqz-server1.snapper-newton.ts.net/dashboard
+        description: Personal analytics, system state, & server metrics
+        icon: "📊"
+        container: rqz-dash-frontend
+
+  - name: Education Dashboard
+    links:
+      - name: FocusFlow
+        href: https://rqz-server1.snapper-newton.ts.net/focusflow
+        description: Task workflows, scheduling, scratchpads, & learning tracking
+        icon: "📚"
+        container: focusflow-frontend
+
+bookmarks:
+  - name: Developer
+    links:
+      - name: GitHub
+        href: https://github.com/
+        icon: si:github
+
+  - name: Social
+    links:
+      - name: Reddit
+        href: https://reddit.com/
+        icon: si:reddit
+
+  - name: Entertainment
+    links:
+      - name: YouTube
+        href: https://youtube.com/
+        icon: si:youtube

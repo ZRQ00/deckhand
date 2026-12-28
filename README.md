@@ -87,6 +87,57 @@ New build strategy (CI-built images pulled from a registry): implement `Builder`
 
 Request metrics (req/s, status codes): implement `MetricsSource` in `src/core/metrics.ts`. Docker cannot see HTTP requests, so the honest source is your reverse proxy's access log or an app metrics endpoint. The seam exists; a tailing nginx access log source is the natural first implementation.
 
+## Home page
+
+The panel opens on a home page: CPU, memory and disk meters for one host, your link groups (with a live status dot when a link names a container), a grid of compose stacks with problems first, and bookmarks. Press `/` to filter links, Enter to open the first match.
+
+Everything on it comes from `home.yaml` in the project root. Until that file exists, `home.example.yaml` is shown. Click "Edit page" at the bottom of the home page to edit it in the browser; saving validates the YAML first and refuses anything that would break the page, then writes `home.yaml`. Updates to deckhand replace the example but never your `home.yaml`. Set `DECKHAND_HOME_FILE` to keep it somewhere else.
+
+`GET /api/home` returns the whole page model as JSON if you want to build your own front end on it.
+
+## Postgres
+
+Containers running Postgres (official image or derivatives such as pgvector and postgis, detected by `PG_MAJOR` or the image name) get a **Database** tab:
+
+- **Activity**: version, uptime, connections against `max_connections`, cache hit ratio, database sizes, and live sessions with Cancel (stop the query) and Kill (close the connection).
+- **Browse**: tables per schema with estimated rows; a paged, sortable grid. Double-click a cell to edit it, add rows with a form, delete rows from the row's ✕. Editing needs a primary key: rows are addressed only by their full key, key columns themselves are not editable, generated columns are skipped, and views or tables without a key are read-only. Values over 400 characters (embeddings, big JSON) are shortened in the grid and can only be changed from SQL.
+- **SQL**: run any statement against the chosen database. Read-only is on by default (`default_transaction_read_only`); every statement has a 30s timeout; results cap at 2,000 rows.
+- **Backups**: `pg_dump -Fc` into `DATA_DIR/backups/<host>/<container>/`, then download, delete, or restore (`pg_restore --clean --if-exists --no-owner`, after typing the database name).
+
+Everything runs through `docker exec` inside the database container (`psql`, `pg_dump`, `pg_restore`), connecting over its local socket as `POSTGRES_USER` (with `POSTGRES_PASSWORD` if the socket requires one). No port is opened and deckhand stores no database credentials. Commands are argv arrays rather than shell strings, identifiers are double-quoted, and values are dollar-quoted with a random tag.
+
+## Caddy
+
+Caddy containers (official image, detected by `CADDY_VERSION`) get a **Routes** tab:
+
+- Every route in the Caddyfile with the upstream behind it, which container that is, and whether Caddy can actually reach it. The check runs `wget` from inside the Caddy container, so it uses the same networks and DNS Caddy does, and says why a route is broken (no such host, connection refused, not HTTP).
+- Requests, 5xx rate and p95 latency per route over the last hour, read from Caddy's JSON access log. Access logs need a `log` line inside the site block; the tab offers to add it.
+- An editor for the Caddyfile. Saving runs `caddy validate` first and refuses invalid files; then the previous file is kept as a version, the new one is copied in place (so a single-file bind mount like `./Caddyfile:/etc/caddy/Caddyfile` changes on the host too), and `caddy reload` runs. If Caddy rejects the reload, the previous file goes back and Caddy is reloaded again.
+
+## Storage
+
+**storage** in the top bar shows where disk space goes, from Docker's own accounting: images (with which are unused), build cache, stopped containers and volumes, plus which disk Docker's data directory is on. Cleanup buttons remove untagged images, unused images (always keeping the newest 3 deckhand builds per app for rollbacks), build cache, and stopped containers. Volumes hold data, so they are only deleted one at a time after typing the name. A folder scan (`du`, as the user deckhand runs as) finds space Docker doesn't know about.
+
+## Alerts and scheduled backups
+
+**alerts** in the top bar:
+
+- **Channels**: ntfy (phone push), Discord webhooks, Telegram bots. URLs and tokens are encrypted at rest with `DECKHAND_SECRET` and never returned by the API.
+- **Rules**: container crashed (from Docker's live event stream, so crashes that auto-restart in seconds are still caught; `docker stop`/`kill` and stops from deckhand or a deploy are ignored), restart loops, failed health checks, host unreachable, disk over a threshold, a linked app's probe failing N times, deploy or backup failures. Alerts fire once when something breaks and once when it recovers; repeats of the same alert within 10 minutes are dropped.
+- **Scheduled backups**: per database, from the Postgres Backups screen: hourly, every 6 or 12 hours, daily or weekly at a time in your own time zone, keeping the newest N. A failed scheduled backup alerts. The backup folder can be moved, e.g. to `/mnt/storage/deckhand-backups`.
+
+## Dashboard integration (gethomepage)
+
+`GET /api/summary` returns a read-only snapshot of the fleet: host and app counts, how many apps are up or down (from the latest uptime probe), average 24h uptime, the most recent deploy, and an `items` array with one pre-formatted `label` per app. It reads only from SQLite, never SSH, so a dashboard can poll it every few seconds.
+
+Set `DECKHAND_READ_TOKEN` and give that to the dashboard instead of `DECKHAND_TOKEN`. The read token is accepted on `GET /api/summary` and nothing else, so a leaked dashboard config cannot deploy, stop containers, or read logs.
+
+```bash
+curl -H "Authorization: Bearer $DECKHAND_READ_TOKEN" http://localhost:3000/api/summary
+```
+
+The matching gethomepage widgets live in the homepage repo's `config/services.yaml` (the "Infrastructure" group).
+
 ## Current limits, stated plainly
 
 - Deploys need an existing container to model configuration from. Deckhand clones the old container's full config and swaps the image; first-time provisioning of a brand new service is not implemented yet.

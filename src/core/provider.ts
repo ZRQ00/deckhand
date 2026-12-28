@@ -33,6 +33,8 @@ export interface AppDetail {
   ports: string[];
   build?: { source?: string; revision?: string };
   stats?: { cpuPercent: number; memUsedBytes: number; memLimitBytes: number };
+  /** Detected database engine inside the container, if any. */
+  engine?: 'postgres' | 'caddy';
 }
 
 export interface LogStream {
@@ -65,6 +67,8 @@ export interface RuntimeProvider {
   version(t: Transport): Promise<string>;
   listApps(t: Transport): Promise<DiscoveredApp[]>;
   appDetail(t: Transport, ref: string): Promise<AppDetail>;
+  /** CPU / memory for several running workloads at once, keyed by ref. Missing refs had no sample. */
+  statsMany(t: Transport, refs: string[]): Promise<Record<string, NonNullable<AppDetail['stats']>>>;
   logs(t: Transport, ref: string, opts?: { follow?: boolean; tail?: number }): Promise<LogStream>;
   action(t: Transport, ref: string, action: 'start' | 'stop' | 'restart'): Promise<void>;
   /**

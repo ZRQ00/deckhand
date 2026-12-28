@@ -2,6 +2,12 @@ import { apps, deployments, hosts, type AppRow, type DeploymentRow } from '../db
 import { getTransport } from './hosts.js';
 import { dockerProvider } from '../providers/docker/index.js';
 import { gitOnHostBuilder } from '../builders/git-on-host.js';
+import { noteIntentionalStop, getRules } from './monitor.js';
+import { notify } from './notify.js';
+
+function alertDeployFailed(app: AppRow, ref: string, message: string) {
+  if (getRules().deployFailed) void notify('bad', 'deploy', `Deploy of ${app.name} failed`, `${ref}: ${message}\nThe previous version is still running.`);
+}
 
 // One deploy at a time per app. A second request while one is running is
 // rejected rather than queued, which is the safer default for production.
@@ -26,6 +32,7 @@ export function startDeploy(appId: string, ref: string): DeploymentRow {
 
   const dep = deployments.insert(appId, ref);
   inFlight.add(appId);
+  noteIntentionalStop(host.id, app.container_name, 30 * 60_000);
 
   void (async () => {
     try {
@@ -56,6 +63,7 @@ export function startDeploy(appId: string, ref: string): DeploymentRow {
         ...(e.buildLog ? { log: e.buildLog } : {}),
         finished_at: Date.now(),
       });
+      alertDeployFailed(app, ref, e.message);
     } finally {
       inFlight.delete(appId);
     }
@@ -84,6 +92,7 @@ export function startRollback(appId: string, targetDeploymentId: string): Deploy
   const dep = deployments.insert(appId, `rollback to ${target.sha?.slice(0, 7) ?? target.ref}`);
   deployments.update(dep.id, { sha: target.sha, image: target.image, status: 'deploying' });
   inFlight.add(appId);
+  noteIntentionalStop(host.id, app.container_name, 15 * 60_000);
 
   void (async () => {
     try {
@@ -102,6 +111,7 @@ export function startRollback(appId: string, targetDeploymentId: string): Deploy
         error: (err as Error).message,
         finished_at: Date.now(),
       });
+      alertDeployFailed(app, `rollback`, (err as Error).message);
     } finally {
       inFlight.delete(appId);
     }

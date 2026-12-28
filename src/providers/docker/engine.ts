@@ -1,6 +1,5 @@
 import http from 'node:http';
-import { Transform } from 'node:stream';
-import type { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import type { Transport } from '../../core/transport.js';
 
 export class DockerEngineError extends Error {
@@ -32,9 +31,20 @@ export class DockerEngine {
     };
   }
 
-  private raw(method: string, path: string, body?: unknown): Promise<http.IncomingMessage> {
+  /**
+   * body: a plain value is sent as JSON; a Buffer or Readable is sent as-is
+   * with the given content type (used for tar uploads).
+   */
+  private raw(
+    method: string,
+    path: string,
+    body?: unknown,
+    contentType = 'application/json',
+  ): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
-      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const isStream = body instanceof Readable;
+      const payload =
+        body === undefined || isStream ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
       const req = http.request(
         {
           agent: this.agent,
@@ -42,13 +52,19 @@ export class DockerEngine {
           path,
           host: 'localhost',
           headers: {
-            'Content-Type': 'application/json',
-            ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
+            'Content-Type': contentType,
+            ...(payload ? { 'Content-Length': payload.length } : {}),
+            ...(isStream ? { 'Transfer-Encoding': 'chunked' } : {}),
           },
         },
         resolve,
       );
       req.on('error', reject);
+      if (isStream) {
+        (body as Readable).on('error', (e) => req.destroy(e));
+        (body as Readable).pipe(req);
+        return;
+      }
       if (payload) req.write(payload);
       req.end();
     });
@@ -81,8 +97,8 @@ export class DockerEngine {
   }
 
   /** Request that resolves with the raw response stream (used for log follow). */
-  async stream(method: string, path: string): Promise<Readable> {
-    const res = await this.raw(method, path);
+  async stream(method: string, path: string, body?: unknown): Promise<Readable> {
+    const res = await this.raw(method, path, body);
     const status = res.statusCode ?? 500;
     if (status >= 400) {
       const text = await this.readBody(res);
@@ -90,6 +106,35 @@ export class DockerEngine {
     }
     return res;
   }
+
+  /** Upload a tar archive and extract it at `dir` inside the container. */
+  async putArchive(container: string, dir: string, tar: Readable): Promise<void> {
+    const q = new URLSearchParams({ path: dir });
+    const res = await this.raw('PUT', `/containers/${encodeURIComponent(container)}/archive?${q}`, tar, 'application/x-tar');
+    const text = await this.readBody(res);
+    if ((res.statusCode ?? 500) >= 400) {
+      throw new DockerEngineError(res.statusCode ?? 500, text.trim() || 'archive upload failed');
+    }
+  }
+}
+
+/**
+ * Split docker's multiplexed stream (8 byte header: stream type, 3 zero
+ * bytes, uint32BE length) into stdout and stderr callbacks.
+ */
+export function splitMux(onStdout: (b: Buffer) => void, onStderr: (b: Buffer) => void) {
+  let buf: Buffer = Buffer.alloc(0);
+  return (chunk: Buffer) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    while (buf.length >= 8) {
+      const size = buf.readUInt32BE(4);
+      if (buf.length < 8 + size) break;
+      const payload = buf.subarray(8, 8 + size);
+      if (buf[0] === 2) onStderr(payload);
+      else onStdout(payload);
+      buf = buf.subarray(8 + size);
+    }
+  };
 }
 
 /**
