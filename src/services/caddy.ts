@@ -120,7 +120,7 @@ export function parseCaddyfile(text: string): { routes: CaddyRoute[]; sites: str
     if (dir === 'uri' && rest[0] === 'strip_prefix') top.strip = true;
     if (dir === 'reverse_proxy') routes.push({ ...base, kind: 'proxy', upstreams: rest.filter((x) => !x.startsWith('{')) });
     else if (dir === 'file_server') routes.push({ ...base, kind: 'static', upstreams: [] });
-    else if (dir === 'redir') routes.push({ ...base, kind: 'redirect', upstreams: rest.slice(-1) });
+    else if (dir === 'redir') routes.push({ ...base, kind: 'redirect', upstreams: rest.slice(0, 1) });
     else if (dir === 'respond') routes.push({ ...base, kind: 'respond', upstreams: [] });
 
     if (opens) stack.push({ kind: 'other', site, match });

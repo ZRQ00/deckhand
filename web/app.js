@@ -1189,11 +1189,12 @@ async function renderRoutes(body) {
   const traffic = tr && !tr.error ? tr : null;
   const rows = ov.routes.map((r) => {
     const t = traffic && traffic.routes[r.match];
-    return r.targets.length ? r.targets.map((x, i) => {
+    return r.kind === 'proxy' && r.targets.length ? r.targets.map((x, i) => {
       const chk = x.check;
       const dest = x.isDeckhand ? '<span class="chip ok">deckhand</span>'
         : x.container ? `<span class="dot ${stateDot(x.container.state)}"></span> <span class="mono">${esc(x.container.ref)}</span>`
         : x.onHost ? '<span class="muted">this server</span>'
+        : chk && chk.ok ? '<span class="muted">reached by network alias</span>'
         : '<span class="bad-text">no container with this name</span>';
       const reach = !chk ? '' : chk.ok
         ? `<span class="chip ${chk.code >= 500 ? 'warn' : 'ok'}">${chk.code}</span>`
