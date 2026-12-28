@@ -19,6 +19,7 @@ import { registerPostgresRoutes } from './postgres.js';
 import { registerCaddyRoutes } from './caddy.js';
 import { registerHermesRoutes } from './hermes.js';
 import { registerHermesSessionRoutes } from './hermes-sessions.js';
+import { registerHermesDbRoutes } from './hermes-db.js';
 import { registerFilesRoutes } from './files.js';
 import { registerOpsRoutes } from './ops.js';
 import { noteIntentionalStop } from '../services/monitor.js';
@@ -267,6 +268,7 @@ export async function buildServer() {
   registerCaddyRoutes(app);
   registerHermesRoutes(app);
   registerHermesSessionRoutes(app);
+  registerHermesDbRoutes(app);
   registerFilesRoutes(app);
   registerOpsRoutes(app);
   registerPowerRoutes(app);

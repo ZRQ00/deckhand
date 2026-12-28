@@ -2028,6 +2028,7 @@ function goHermes() {
   setCrumbs([{ label: 'hermes' }]);
   if (location.hash !== '#hermes') history.replaceState(null, '', '#hermes');
   renderHermes();
+  hermesDbInit();
 }
 
 function renderHermes() {
