@@ -303,7 +303,7 @@ async function upload(tg: CaddyTarget, text: string): Promise<string> {
 async function swapIn(tg: CaddyTarget, tmp: string) {
   // cp writes into the existing file, which keeps single-file bind mounts
   // (./Caddyfile:/etc/caddy/Caddyfile) working; a rename would not.
-  const r = await exec(tg, ['cp', tmp, tg.configPath], '0');
+  const r = await exec(tg, ['sh', '-c', 'cat "$1" > "$2"', 'sh', tmp, tg.configPath], '0');
   if (r.code !== 0) throw new CaddyError(`Could not write ${tg.configPath}: ${r.stderr.trim()}`, 500);
 }
 
